@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>RotLife — Occupation System (BitLife-style)</title>
+<style>
+  :root{
+    --bg:#f7f7f7; --card:#fff; --text:#222; --muted:#666;
+    --bar:#14b84a; --barbg:#e7e7e7; --blue:#0a5ca8; --accent:#111;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial;background:var(--bg);color:var(--text)}
+
+  /* Header */
+  header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #ddd;padding:10px 12px}
+  .profile{display:flex;gap:10px;align-items:center}
+  .pfp{width:36px;height:36px;border-radius:50%;background:#f3d3a4;display:flex;align-items:center;justify-content:center}
+  .name{font-weight:800}
+  .balance{margin-left:auto;color:#1a8f3b;font-weight:800}
+
+  /* Feed + Stats */
+  #feed{height:32vh;min-height:220px;max-height:420px;background:var(--card);border:1px solid #ddd;border-radius:12px;margin:12px;padding:10px;overflow:auto}
+  .chip{display:inline-block;background:#ffe6e8;color:#9c1120;border:1px solid #f4c3c8;border-radius:999px;padding:3px 9px;font-size:12px;margin-right:8px}
+  .stats{background:var(--card);border:1px solid #ddd;border-radius:12px;margin:12px;padding:10px}
+  .bar{display:flex;align-items:center;gap:8px;margin:8px 0}
+  .bar .label{width:120px}
+  .bar .track{flex:1;height:14px;background:var(--barbg);border-radius:999px;overflow:hidden}
+  .bar .fill{height:100%;background:var(--bar)}
+  .bar .pct{width:52px;text-align:right;font-variant-numeric:tabular-nums}
+
+  /* Dock */
+  .dock{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#fff;border-top:1px solid #ddd;
+        padding:8px 8px calc(12px + env(safe-area-inset-bottom));
+        display:flex;gap:6px;align-items:center;justify-content:space-around}
+  .tab{flex:1;background:var(--blue);color:#fff;border:none;border-radius:12px;padding:10px 6px;font-weight:800}
+  .age{width:86px;height:86px;border-radius:50%;background:radial-gradient(circle at 30% 30%, #40c057,#2b8a3e);color:#fff;border:none;font-weight:900}
+
+  /* Panels */
+  .panel{position:fixed;left:0;right:0;bottom:calc(110px + env(safe-area-inset-bottom));z-index:40;
+         background:#fff;border-top-left-radius:16px;border-top-right-radius:16px;border-top:1px solid #ddd;
+         transform:translateY(105%);transition:transform .25s ease;max-height:72vh;overflow:auto;
+         -webkit-overflow-scrolling:touch;box-shadow:0 -8px 24px rgba(0,0,0,.18)}
+  .panel.open{transform:translateY(0)}
+  .panel header{position:sticky;top:0;background:#fff;border-bottom:1px solid #eee;padding:12px 14px;font-weight:800;
+                display:flex;justify-content:space-between;align-items:center}
+  .content{min-height:42vh;padding-bottom:16px}
+  .row{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid #f1f1f1}
+  .sub{color:var(--muted);font-size:13px}
+  .btn{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:8px 12px}
+  .chips{display:flex;gap:8px;padding:10px 12px 0;flex-wrap:wrap}
+  .chipbtn{background:#eef5ff;color:#0a5ca8;border:1px solid #cfe0ff;border-radius:999px;padding:6px 10px;font-weight:700}
+
+  /* Modals */
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;z-index:80;padding:16px}
+  .modal.open{display:flex}
+  .card{max-width:540px;width:100%;background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.35);overflow:hidden}
+  .card header{background:#f95738;color:#fff;padding:12px 14px;font-weight:900}
+  .card .body{padding:14px}
+  .choices{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  .choice{background:#0a5ca8;color:#fff;border:none;border-radius:10px;padding:10px 12px;text-align:left}
+
+  /* Current Role mini-card */
+  .rolecard{background:#fff;border:1px solid #ddd;border-radius:12px;margin:12px;padding:12px}
+
+  @media(min-width:820px){
+    main{max-width:820px;margin:0 auto}
+    .dock{left:50%;right:50%;transform:translateX(-50%);max-width:820px}
+    .panel{left:50%;right:50%;transform:translate(-50%,105%);max-width:820px}
+    .panel.open{transform:translate(-50%,0)}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="profile">
+    <div class="pfp">🧟‍♀️</div>
+    <div><div class="name">Giselle Banks</div><div class="sub">Cartel Runner → Survivor</div></div>
+    <div class="balance" id="suppliesChip">Supplies: 5</div>
+  </div>
+</header>
+
+<main>
+  <div id="feed">
+    <p><span class="chip">RotLife</span>You wake up in Outbreak Year 3 inside Camp Haven.</p>
+    <p><b>Age:</b> <span id="ageText">23.0</span> years</p>
+  </div>
+
+  <div class="stats">
+    <div class="bar"><div class="label">Morale 😄</div><div class="track"><div id="moraleFill" class="fill" style="width:75%"></div></div><div id="moralePct" class="pct">75%</div></div>
+    <div class="bar"><div class="label">Immunity 🧬</div><div class="track"><div id="immunityFill" class="fill" style="width:80%"></div></div><div id="immunityPct" class="pct">80%</div></div>
+    <div class="bar"><div class="label">Instincts 🐺</div><div class="track"><div id="instinctsFill" class="fill" style="width:60%"></div></div><div id="instinctsPct" class="pct">60%</div></div>
+    <div class="bar"><div class="label">Notoriety 😈</div><div class="track"><div id="notorietyFill" class="fill" style="width:12%"></div></div><div id="notorietyPct" class="pct">12%</div></div>
+  </div>
+
+  <div class="rolecard" id="currentRole">
+    <b>Current Role:</b> None
+  </div>
+</main>
+
+<!-- Bottom Dock -->
+<div class="dock">
+  <button class="tab" id="btnJob">Job</button>
+  <button class="tab" id="btnAssets">Assets</button>
+  <button class="age" id="ageBtn">+6 months</button>
+  <button class="tab" id="btnRel">Relationships</button>
+  <button class="tab" id="btnAct">Activities</button>
+</div>
+
+<!-- Occupation Hub / Jobs -->
+<section class="panel" id="panelJobs" aria-hidden="true">
+  <header>Occupation <button class="btn" data-close="panelJobs">Close</button></header>
+  <div class="chips">
+    <button class="chipbtn" data-jtab="full">Full-Time</button>
+    <button class="chipbtn" data-jtab="freelance">Scavenging & Freelance</button>
+    <button class="chipbtn" data-jtab="special">Special Roles</button>
+    <button class="chipbtn" data-jtab="militia">Militia</button>
+  </div>
+  <div class="content" id="jobList"></div>
+</section>
+
+<!-- Assets -->
+<section class="panel" id="panelAssets" aria-hidden="true">
+  <header>Assets <button class="btn" data-close="panelAssets">Close</button></header>
+  <div class="content" id="assetsList"></div>
+</section>
+
+<!-- Relationships -->
+<section class="panel" id="panelRel" aria-hidden="true">
+  <header>Campmates & Leaders <button class="btn" data-close="panelRel">Close</button></header>
+  <div class="content" id="relList"></div>
+</section>
+
+<!-- Activities -->
+<section class="panel" id="panelAct" aria-hidden="true">
+  <header>Activities <button class="btn" data-close="panelAct">Close</button></header>
+  <div class="content" id="actList"></div>
+</section>
+
+<!-- Interview Modal -->
+<div class="modal" id="interviewModal">
+  <div class="card">
+    <header>Interview</header>
+    <div class="body">
+      <div id="interviewQ">Question…</div>
+      <div class="choices" id="interviewChoices"></div>
+      <div class="sub" id="interviewHint" style="margin-top:8px"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Supervisor / NPC Profile Modal -->
+<div class="modal" id="npcModal">
+  <div class="card">
+    <header>Profile</header>
+    <div class="body" id="npcBody"></div>
+  </div>
+</div>
+
+<script>
+/* ---------------- State ---------------- */
+const S = {
+  age:23.0, morale:75, immunity:80, instincts:60, notoriety:12, supplies:5,
+  job:null, // {t, unit, employer, pay, years, perf}
+  employer:"Camp Haven",
+  inventory:["Rusty Knife","Bandage","Canned Beans"],
+  rels:[ // Trust / Respect / Fear 0..100
+    {name:"Commander Vega", role:"Unit Leader", trust:46, respect:78, fear:22, supervisor:true},
+    {name:"Sabrina", role:"Camp Cook", trust:72, respect:55, fear:5},
+    {name:"Myles", role:"Gate Guard", trust:54, respect:61, fear:10}
+  ]
+};
+
+/* ---------------- Job Catalog ---------------- */
+const JOBS = {
+  full:[
+    {t:"Jr. Patrol Guard", unit:"Camp Security", pay:4, req:{instincts:45}},
+    {t:"Frontline Soldier", unit:"Camp Security", pay:6, req:{instincts:70, morale:60}},
+    {t:"Jr. Quarantine Nurse", unit:"Medical Unit", pay:5, req:{immunity:70}},
+    {t:"Medic", unit:"Medical Unit", pay:6, req:{immunity:75, morale:55}},
+    {t:"Antidote Researcher", unit:"Research Lab", pay:7, req:{immunity:80, instincts:55}},
+    {t:"Scout Cartographer", unit:"Scouting Unit", pay:5, req:{instincts:55}},
+    {t:"Mediator", unit:"Council", pay:4, req:{morale:65}}
+  ],
+  freelance:[
+    {t:"Scavenger", unit:"Freelance", pay:3, req:{}},
+    {t:"Runner", unit:"Courier", pay:2, req:{}},
+    {t:"Trader", unit:"Market", pay:3, req:{}},
+    {t:"Forager", unit:"Freelance", pay:2, req:{instincts:45}}
+  ],
+  special:[
+    {t:"Zombie Hunter", unit:"Scouting Unit", pay:6, req:{instincts:60}},
+    {t:"Weaponsmith", unit:"Crafting Shop", pay:5, req:{instincts:55}},
+    {t:"Herbal Healer", unit:"Medical Fringe", pay:4, req:{immunity:65}},
+    {t:"Cult Leader", unit:"Breakaway Faction", pay:7, req:{morale:70, notoriety:30}}
+  ],
+  militia:[
+    {t:"Recruit", unit:"Militia", pay:4, req:{instincts:50}},
+    {t:"Patrol Guard", unit:"Militia", pay:5, req:{instincts:60}},
+    {t:"Sergeant", unit:"Militia", pay:6, req:{instincts:70, morale:65}},
+    {t:"Commander", unit:"Militia", pay:8, req:{instincts:80, morale:75}}
+  ]
+};
+
+/* ---------------- Interview Bank ---------------- */
+const INTERVIEW = [
+  {q:"What’s your first move if lurkers breach the gate?",
+   choices:[
+     {t:"Barricade the doors", need:{instincts:55}, good:"+Respect"},
+     {t:"Rally the camp", need:{morale:60}, good:"+Trust"},
+     {t:"Grab supplies and run", need:{}, bad:"+Notoriety"}
+   ]},
+  {q:"Would you share your last can of food with a campmate?",
+   choices:[
+     {t:"Yes", effect:()=>{S.supplies=Math.max(0,S.supplies-1);}, good:"+Trust (Supplies -1)"},
+     {t:"No", good:"+Respect", bad:"-Trust"},
+     {t:"Only if they earn it", good:"+Respect"}
+   ]},
+  {q:"Do you freeze or fight when you see blood?",
+   choices:[
+     {t:"Fight", need:{instincts:60}, good:"+Respect"},
+     {t:"Freeze", bad:"-Respect"},
+     {t:"Call a medic", good:"+Trust"}
+   ]}
+];
+
+/* ---------------- Helpers ---------------- */
+const feed=document.getElementById('feed');
+function log(txt){const p=document.createElement('p');p.textContent=txt;feed.appendChild(p);feed.scrollTop=feed.scrollHeight;}
+function pctBar(k){document.getElementById(k+'Fill').style.width=Math.round(S[k])+'%';
+                   document.getElementById(k+'Pct').textContent=Math.round(S[k])+'%';}
+function renderTop(){
+  document.getElementById('ageText').textContent=S.age.toFixed(1);
+  pctBar('morale'); pctBar('immunity'); pctBar('instincts'); pctBar('notoriety');
+  document.getElementById('suppliesChip').textContent='Supplies: '+S.supplies;
+  renderRole();
+}
+function meets(req){
+  return (!req.morale||S.morale>=req.morale)
+      && (!req.immunity||S.immunity>=req.immunity)
+      && (!req.instincts||S.instincts>=req.instincts)
+      && (!req.notoriety||S.notoriety>=req.notoriety);
+}
+function reqText(r){const a=[]; if(r.morale)a.push('Morale '+r.morale+'+'); if(r.immunity)a.push('Immunity '+r.immunity+'+'); if(r.instincts)a.push('Instincts '+r.instincts+'+'); if(r.notoriety)a.push('Notoriety '+r.notoriety+'+'); return a.join(' · ')||'None';}
+function onTap(el,fn){el.addEventListener('click',fn); el.addEventListener('touchend',e=>{e.preventDefault();fn();},{passive:false});}
+function openPanel(id){const el=document.getElementById(id);el.classList.add('open');el.scrollTop=0;}
+function closePanel(id){document.getElementById(id).classList.remove('open');}
+function closeAll(){['panelJobs','panelAssets','panelRel','panelAct'].forEach(closePanel);}
+
+/* ---------------- Panels: Jobs ---------------- */
+const jobList=document.getElementById('jobList');
+function renderJobs(tab='full'){
+  jobList.innerHTML='';
+  (JOBS[tab]||[]).forEach(j=>{
+    const ok=meets(j.req);
+    const row=document.createElement('div'); row.className='row';
+    row.innerHTML=`<div>
+      <div style="font-weight:800">${j.t} <span class="sub">(${j.unit})</span></div>
+      <div class="sub">Pays ${j.pay} supplies / age · Req ${reqText(j.req)}</div>
+    </div>
+    <div><button class="btn" ${ok?'':'disabled'} data-apply="${tab}||${j.t}">Apply</button></div>`;
+    jobList.appendChild(row);
+  });
+}
+document.getElementById('panelJobs').addEventListener('click',e=>{
+  const tab=e.target.getAttribute('data-jtab');
+  if(tab){ renderJobs(tab); return; }
+  const ap=e.target.getAttribute('data-apply');
+  if(ap){ const [cat,title]=ap.split('||'); startInterview(cat,title); }
+});
+
+/* ---------------- Interview Flow ---------------- */
+const interviewModal=document.getElementById('interviewModal');
+const qEl=document.getElementById('interviewQ');
+const choicesEl=document.getElementById('interviewChoices');
+const hintEl=document.getElementById('interviewHint');
+let interviewContext=null;
+
+function startInterview(cat,title){
+  const job=(JOBS[cat].find(x=>x.t===title));
+  interviewContext={cat,title,job,step:0,score:0};
+  showInterviewStep();
+}
+function showInterviewStep(){
+  const bank=INTERVIEW;
+  const step=interviewContext.step;
+  if(step>=bank.length){ // decision
+    finishInterview();
+    return;
+  }
+  const item=bank[step];
+  qEl.textContent=item.q;
+  choicesEl.innerHTML=''; hintEl.textContent='';
+  item.choices.forEach((c,i)=>{
+    const b=document.createElement('button');
+    b.className='choice'; b.textContent=c.t;
+    onTap(b,()=>{
+      // stat gates
+      let pass=true;
+      if(c.need){
+        if( (c.need.instincts && S.instincts<c.need.instincts) ||
+            (c.need.morale && S.morale<c.need.morale) ||
+            (c.need.immunity && S.immunity<c.need.immunity) ) pass=false;
+      }
+      if(c.effect) c.effect();
+      if(pass){ interviewContext.score++; hintEl.textContent=c.good||"Solid answer."; }
+      else{ hintEl.textContent=c.bad||"They don’t look convinced."; }
+      setTimeout(()=>{interviewContext.step++; showInterviewStep();}, 450);
+      renderTop();
+    });
+    choicesEl.appendChild(b);
+  });
+  interviewModal.classList.add('open');
+}
+function finishInterview(){
+  interviewModal.classList.remove('open');
+  const {job,score}=interviewContext;
+  const needed=2; // pass threshold
+  if(score>=needed){
+    // hired
+    S.job={ t:job.t, unit:job.unit, employer:S.employer, pay:job.pay, years:0, perf:60 };
+    log(`Bringing home the bacon — hired as ${job.t} (${job.unit}) at ${S.employer}.`);
+    closeAll(); openPanel('panelRel'); // jump to coworkers so it's obvious
+    seedCoworkers(); renderRole(); renderRels(); renderTop();
+  }else{
+    log(`Interview for ${job.t} didn’t pan out.`);
+  }
+}
+
+/* ---------------- Current Role Card ---------------- */
+function renderRole(){
+  const box=document.getElementById('currentRole');
+  if(!S.job){ box.innerHTML="<b>Current Role:</b> None"; return; }
+  const j=S.job;
+  box.innerHTML=`
+    <b>${j.t}</b> <span class="sub">(${j.unit})</span><br/>
+    Employer: ${j.employer} · Years in Position: ${j.years}<br/>
+    Supplies per age: ${j.pay}<br/>
+    <div class="bar" style="margin-top:8px"><div class="label">Performance</div>
+      <div class="track"><div class="fill" style="width:${j.perf}%"></div></div>
+      <div class="pct">${j.perf}%</div></div>
+  `;
+}
+
+/* ---------------- Relationships / Supervisor ---------------- */
+function seedCoworkers(){
+  if(S.rels.length>3){return;} // already seeded once
+  const pool=["Eli","Myra","Kojo","Jun","Nadia","Ishaan","Rosa","Tariq","Svet","Pax"];
+  for(let i=0;i<6;i++){
+    const n=pool.splice(Math.floor(Math.random()*pool.length),1)[0]||("NPC"+i);
+    S.rels.push({name:n, role:(S.job?S.job.unit:"Campmate"), trust:40+Math.random()*40|0, respect:40+Math.random()*40|0, fear:Math.random()*20|0});
+  }
+}
+const relList=document.getElementById('relList');
+function renderRels(){
+  relList.innerHTML='';
+  S.rels.forEach(r=>{
+    const row=document.createElement('div'); row.className='row';
+    row.innerHTML=`<div><b>${r.name}</b> <span class="sub">· ${r.role}${r.supervisor?" (Supervisor)":""}</span>
+      <div class="sub">Trust ${r.trust}% · Respect ${r.respect}% · Fear ${r.fear}%</div></div>
+      <div><button class="btn" data-talk="${r.name}">Actions</button></div>`;
+    relList.appendChild(row);
+  });
+}
+const npcModal=document.getElementById('npcModal');
+const npcBody=document.getElementById('npcBody');
+document.getElementById('panelRel').addEventListener('click',e=>{
+  const nm=e.target.getAttribute('data-talk');
+  if(!nm) return;
+  const r=S.rels.find(x=>x.name===nm);
+  showNPC(r);
+});
+function showNPC(r){
+  npcBody.innerHTML=`
+    <b>${r.name}</b> <span class="sub">· ${r.role}${r.supervisor?" (Supervisor)":""}</span>
+    <div class="bar" style="margin-top:8px"><div class="label">Trust</div><div class="track"><div class="fill" style="width:${r.trust}%"></div></div><div class="pct">${r.trust}%</div></div>
+    <div class="bar"><div class="label">Respect</div><div class="track"><div class="fill" style="width:${r.respect}%"></div></div><div class="pct">${r.respect}%</div></div>
+    <div class="bar"><div class="label">Fear</div><div class="track"><div class="fill" style="width:${r.fear}%"></div></div><div class="pct">${r.fear}%</div></div>
+    <div class="choices" style="margin-top:10px">
+      <button class="choice" data-act="befriend">Befriend</button>
+      <button class="choice" data-act="favor">Earn Favor</button>
+      <button class="choice" data-act="trade">Trade</button>
+      <button class="choice" data-act="question">Question Orders</button>
+      <button class="choice" data-act="promotion">Request Promotion</button>
+      <button class="choice" data-act="sabotage">Sabotage</button>
+    </div>
+  `;
+  npcModal.classList.add('open');
+  npcBody.querySelectorAll('.choice').forEach(b=>{
+    b.addEventListener('click',()=>handleNPCAction(r,b.getAttribute('data-act')));
+    b.addEventListener('touchend',e=>{e.preventDefault();handleNPCAction(r,b.getAttribute('data-act'));},{passive:false});
+  });
+}
+function handleNPCAction(r,act){
+  switch(act){
+    case 'befriend': r.trust=Math.min(100,r.trust+6); log(`You befriend ${r.name}. Trust rises.`); break;
+    case 'favor': r.respect=Math.min(100,r.respect+5); if(S.job) S.job.perf=Math.min(100,S.job.perf+3); log(`You earn ${r.name}'s favor.`); break;
+    case 'trade': if(S.supplies>0){S.supplies--; r.trust=Math.min(100,r.trust+8); log(`You trade a ration with ${r.name}. Supplies -1, Trust up.`);} else {log(`You have no spare supplies to trade.`);} break;
+    case 'question': r.respect=Math.max(0,r.respect-6); r.fear=Math.max(0,r.fear-3); log(`You question ${r.name}'s orders. Respect dips.`); break;
+    case 'promotion':
+      if(!S.job){log("You don't hold a role yet."); break;}
+      const gate = (S.job.perf>=70 && r.respect>=65 && r.trust>=55);
+      if(gate){ S.job.pay+=1; S.job.perf=60; log(`Promotion granted! Pay is now ${S.job.pay} supplies/age.`);}
+      else{ log(`Promotion denied. Build respect/trust and performance first.`);}
+      break;
+    case 'sabotage': r.trust=Math.max(0,r.trust-10); r.respect=Math.max(0,r.respect-8); S.notoriety=Math.min(100,S.notoriety+10); log(`You sabotage ${r.name}. Notoriety +10.`); break;
+  }
+  npcModal.classList.remove('open'); renderTop(); renderRels();
+}
+
+/* ---------------- Assets & Activities (light) ---------------- */
+function renderAssets(){
+  const el=document.getElementById('assetsList'); el.innerHTML='';
+  S.inventory.forEach(it=>{const row=document.createElement('div'); row.className='row';
+    row.innerHTML=`<div>${it}</div><div class="sub">Owned</div>`; el.appendChild(row);});
+  const row=document.createElement('div'); row.className='row';
+  row.innerHTML=`<div class="sub">Supplies</div><b>${S.supplies}</b>`; el.appendChild(row);
+}
+function renderActs(){
+  const el=document.getElementById('actList'); el.innerHTML='';
+  const acts=[
+    {name:"Work Harder", do:()=>{if(S.job){S.job.perf=Math.min(100,S.job.perf+8); S.morale=Math.max(0,S.morale-3); log("You grind through a double shift.");}}},
+    {name:"Scavenge Run", do:()=>{const r=Math.random(); if(r<.6){S.supplies+=2; log("You haul two crates back. Supplies +2.");} else if(r<.85){S.immunity=Math.max(0,S.immunity-8); log("A gash gets nasty. Immunity -8.");} else {S.instincts=Math.min(100,S.instincts+5); log("A close call sharpens your senses. Instincts +5.");}}},
+    {name:"Rest", do:()=>{S.morale=Math.min(100,S.morale+4); log("You actually sleep. Morale +4.");}}
+  ];
+  acts.forEach(a=>{const row=document.createElement('div'); row.className='row';
+    row.innerHTML=`<div><b>${a.name}</b><div class="sub">Tap to attempt</div></div>
+                   <div><button class="btn" data-act="${a.name}">Do</button></div>`;
+    el.appendChild(row);
+  });
+  document.getElementById('panelAct').onclick=(e)=>{
+    const n=e.target.getAttribute('data-act'); if(!n) return;
+    const a=acts.find(x=>x.name===n); a.do(); renderTop(); renderAssets();
+  };
+}
+
+/* ---------------- Dock Wiring ---------------- */
+onTap(document.getElementById('btnJob'), ()=>{closeAll(); renderJobs('full'); openPanel('panelJobs');});
+onTap(document.getElementById('btnAssets'), ()=>{closeAll(); renderAssets(); openPanel('panelAssets');});
+onTap(document.getElementById('btnRel'), ()=>{closeAll(); renderRels(); openPanel('panelRel');});
+onTap(document.getElementById('btnAct'), ()=>{closeAll(); renderActs(); openPanel('panelAct');});
+document.querySelectorAll('[data-close]').forEach(b=>onTap(b, ()=>closePanel(b.getAttribute('data-close'))));
+
+/* ---------------- Aging ---------------- */
+onTap(document.getElementById('ageBtn'), ()=>{
+  S.age+=0.5; log(`Age: ${S.age.toFixed(1)} years`);
+  if(S.job){ S.job.years += 0.5; S.supplies += S.job.pay; if(S.job.perf>75) S.supplies+=1; log(`Your ${S.job.t} role pays ${S.job.pay} supplies.`); }
+  renderTop();
+});
+
+/* ---------------- Init ---------------- */
+renderTop();
+</script>
+</body>
+</html>
